@@ -1,0 +1,215 @@
+<?php
+
+if (php_sapi_name() !== 'cli') {
+    exit;
+}
+
+// Autoloader
+spl_autoload_register(function ($class) {
+    $prefix = 'App\\';
+    $base_dir = __DIR__ . '/app/';
+    $len = strlen($prefix);
+    if (strncmp($prefix, $class, $len) !== 0) {
+        return;
+    }
+    $relative_class = substr($class, $len);
+    $file = $base_dir . str_replace('\\', '/', $relative_class) . '.php';
+    if (file_exists($file)) {
+        require $file;
+    }
+});
+
+spl_autoload_register(function ($class) {
+    $prefix = 'Core\\';
+    $base_dir = __DIR__ . '/src/';
+    $len = strlen($prefix);
+    if (strncmp($prefix, $class, $len) !== 0) {
+        return;
+    }
+    $relative_class = substr($class, $len);
+    $file = $base_dir . str_replace('\\', '/', $relative_class) . '.php';
+    if (file_exists($file)) {
+        require $file;
+    }
+});
+
+// Helper functions
+require_once __DIR__ . '/app/helpers.php';
+
+// Environment
+(new App\Framework\DotEnv(__DIR__ . '/.env'))->load();
+
+use App\Framework\Migrator;
+
+$command = $argv[1] ?? null;
+$argument = $argv[2] ?? null;
+
+if (!$command) {
+    echo "Usage: php artisan <command> [argument]" . PHP_EOL;
+    exit(1);
+}
+
+switch ($command) {
+    case 'make:model':
+        if (!$argument) {
+            echo "Error: Model name required.\nUsage: php artisan make:model <ModelName>" . PHP_EOL;
+            exit(1);
+        }
+        createModel($argument);
+        break;
+
+    case 'make:request':
+        if (!$argument) {
+            echo "Error: Request name required.\nUsage: php artisan make:request <RequestName>" . PHP_EOL;
+            exit(1);
+        }
+        createRequest($argument);
+        break;
+
+    case 'make:module':
+        if (!$argument) {
+            echo "Error: Module name required.\nUsage: php artisan make:module <ModuleName> [--api]" . PHP_EOL;
+            exit(1);
+        }
+        $isApi = isset($argv[3]) && $argv[3] === '--api';
+        createModule($argument, $isApi);
+        break;
+
+    case 'migrate':
+        (new Migrator())->init();
+        break;
+
+    case 'migrate:fresh':
+        (new Migrator())->fresh();
+        break;
+
+    case 'make:migration':
+        if (!$argument) {
+            echo "Error: Migration name required.\nUsage: php artisan make:migration <name>" . PHP_EOL;
+            exit(1);
+        }
+        (new Migrator())->createMigration($argument);
+        break;
+
+    case 'db:drop':
+        (new Migrator())->drop();
+        break;
+
+    default:
+        echo "Unknown command: $command" . PHP_EOL;
+        exit(1);
+}
+
+function createModel($name) {
+    $path = __DIR__ . '/app/Models/' . $name . '.php';
+    if (file_exists($path)) {
+        return; // Silent return if exists
+    }
+
+    $template = "<?php\n\nnamespace App\Models;\n\nuse App\Framework\Model;\n\nclass {$name} extends Model\n{\n    // protected \$table = 'table_name';\n    protected \$fillable = ['name', 'email'];\n}\n";
+
+    if (file_put_contents($path, $template)) {
+        echo "Model created successfully: app/Models/{$name}.php" . PHP_EOL;
+    }
+}
+
+function createRequest($name) {
+    $path = __DIR__ . '/app/Requests/' . $name . '.php';
+    if (file_exists($path)) {
+        echo "Request already exists!" . PHP_EOL;
+        return;
+    }
+
+    // Ensure directory exists
+    if (!is_dir(dirname($path))) {
+        mkdir(dirname($path), 0777, true);
+    }
+
+    $template = "<?php\n\nnamespace App\Requests;\n\nuse App\Framework\FormRequest;\n\nclass {$name} extends FormRequest\n{\n    public function authorize()\n    {\n        return true;\n    }\n\n    public function rules()\n    {\n        return [\n            // 'field' => 'required|email'\n        ];\n    }\n\n    public function messages()\n    {\n        return [\n            // 'field.rule' => 'Custom error message'\n        ];\n    }\n}\n";
+
+    if (file_put_contents($path, $template)) {
+        echo "Request created successfully: app/Requests/{$name}.php" . PHP_EOL;
+    } else {
+        echo "Failed to create request." . PHP_EOL;
+    }
+}
+
+function createModule($name, $isApi) {
+    $basePath = __DIR__ . "/src/{$name}";
+    $domainPath = "$basePath/Domain";
+    $appPath = "$basePath/Application";
+    $infraPath = "$basePath/Infrastructure";
+    
+    // Create directories
+    foreach ([$domainPath, $appPath, "$infraPath/Persistence", "$infraPath/Http/Controllers"] as $dir) {
+        if (!is_dir($dir)) mkdir($dir, 0777, true);
+    }
+
+    // 1. Create Eloquent Model
+    createModel($name);
+
+    // 1.1 Create Migration (if not exists logic handled by creating timestamped file)
+    $table = strtolower($name) . 's';
+    // Simple check if migration file with table name exists
+    $migrationExists = false;
+    $migrationFiles = scandir(__DIR__ . '/migrations');
+    foreach ($migrationFiles as $file) {
+        if (strpos($file, "create_{$table}_table") !== false) {
+            $migrationExists = true;
+            break;
+        }
+    }
+
+    if (!$migrationExists) {
+        (new Migrator())->createMigration("create_{$table}_table");
+    }
+
+    // 2. Domain Entity
+    $entityTemplate = "<?php\n\nnamespace Core\\{$name}\\Domain;\n\nclass {$name}\n{\n    private \$id;\n    private \$name;\n\n    public function __construct(\$id, \$name)\n    {\n        \$this->id = \$id;\n        \$this->name = \$name;\n    }\n\n    public function getId() { return \$this->id; }\n    public function getName() { return \$this->name; }\n}\n";
+    file_put_contents("$domainPath/{$name}.php", $entityTemplate);
+
+    // 3. Repository Interface
+    $repoMethods = $isApi ? 
+        "    public function create(array \$data): {$name};\n    public function find(\$id): ?{$name};\n    public function update(\$id, array \$data): bool;\n    public function delete(\$id): bool;\n    public function all(): array;" : 
+        "    public function find(\$id): ?{$name};";
+    
+    $repoInterfaceTemplate = "<?php\n\nnamespace Core\\{$name}\\Domain;\n\ninterface {$name}RepositoryInterface\n{\n$repoMethods\n}\n";
+    file_put_contents("$domainPath/{$name}RepositoryInterface.php", $repoInterfaceTemplate);
+
+    // 4. Infrastructure Repository
+    $repoImplMethods = $isApi ? 
+        "    public function create(array \$data): {$name}\n    {\n        \$model = EloquentModel::create(\$data);\n        return \$this->toDomain(\$model);\n    }\n\n    public function find(\$id): ?{$name}\n    {\n        \$model = EloquentModel::find(\$id);\n        return \$model ? \$this->toDomain(\$model) : null;\n    }\n\n    public function update(\$id, array \$data): bool\n    {\n        \$model = EloquentModel::find(\$id);\n        if (!\$model) return false;\n        foreach (\$data as \$key => \$value) \$model->\$key = \$value;\n        return \$model->save() ? true : false;\n    }\n\n    public function delete(\$id): bool\n    {\n        \$model = EloquentModel::find(\$id);\n        return \$model ? \$model->delete() : false;\n    }\n\n    public function all(): array\n    {\n        return EloquentModel::all();\n    }" : 
+        "    public function find(\$id): ?{$name}\n    {\n        \$model = EloquentModel::find(\$id);\n        return \$model ? \$this->toDomain(\$model) : null;\n    }";
+
+    $infraRepoTemplate = "<?php\n\nnamespace Core\\{$name}\\Infrastructure\\Persistence;\n\nuse Core\\{$name}\\Domain\\{$name}RepositoryInterface;\nuse Core\\{$name}\\Domain\\{$name};\nuse App\\Models\\{$name} as EloquentModel;\n\nclass Eloquent{$name}Repository implements {$name}RepositoryInterface\n{\n$repoImplMethods\n\n    private function toDomain(EloquentModel \$model): {$name}\n    {\n        return new {$name}(\$model->id, \$model->name ?? '');\n    }\n}\n";
+    file_put_contents("$infraPath/Persistence/Eloquent{$name}Repository.php", $infraRepoTemplate);
+
+    if ($isApi) {
+        // 5. Use Cases
+        $useCases = [
+            "Create{$name}UseCase" => "execute(array \$data)",
+            "Get{$name}UseCase" => "execute(\$id)",
+            "Update{$name}UseCase" => "execute(\$id, array \$data)",
+            "Delete{$name}UseCase" => "execute(\$id)",
+            "List{$name}sUseCase" => "execute()"
+        ];
+
+        foreach ($useCases as $ucName => $methodSig) {
+            $methodBody = "";
+            if (strpos($ucName, 'Create') !== false) $methodBody = "return \$this->repo->create(\$data);";
+            elseif (strpos($ucName, 'Get') !== false) $methodBody = "return \$this->repo->find(\$id);";
+            elseif (strpos($ucName, 'Update') !== false) $methodBody = "return \$this->repo->update(\$id, \$data);";
+            elseif (strpos($ucName, 'Delete') !== false) $methodBody = "return \$this->repo->delete(\$id);";
+            elseif (strpos($ucName, 'List') !== false) $methodBody = "return \$this->repo->all();";
+
+            $ucTemplate = "<?php\n\nnamespace Core\\{$name}\\Application;\n\nuse Core\\{$name}\\Domain\\{$name}RepositoryInterface;\n\nclass {$ucName}\n{\n    private \$repo;\n\n    public function __construct({$name}RepositoryInterface \$repo)\n    {\n        \$this->repo = \$repo;\n    }\n\n    public function {$methodSig}\n    {\n        {$methodBody}\n    }\n}\n";
+            file_put_contents("$appPath/{$ucName}.php", $ucTemplate);
+        }
+
+        // 6. Controller
+        $controllerTemplate = "<?php\n\nnamespace Core\\{$name}\\Infrastructure\\Http\\Controllers;\n\nuse App\\Framework\\Request;\nuse Core\\{$name}\\Infrastructure\\Persistence\\Eloquent{$name}Repository;\nuse Core\\{$name}\\Application\\Create{$name}UseCase;\nuse Core\\{$name}\\Application\\Get{$name}UseCase;\nuse Core\\{$name}\\Application\\List{$name}sUseCase;\nuse Core\\{$name}\\Application\\Update{$name}UseCase;\nuse Core\\{$name}\\Application\\Delete{$name}UseCase;\n\nclass {$name}Controller\n{\n    private \$repo;\n\n    public function __construct()\n    {\n        \$this->repo = new Eloquent{$name}Repository();\n    }\n\n    public function index()\n    {\n        \$useCase = new List{$name}sUseCase(\$this->repo);\n        echo json_encode(['data' => \$useCase->execute()]);\n    }\n\n    public function show(Request \$request, \$id)\n    {\n        \$useCase = new Get{$name}UseCase(\$this->repo);\n        \$item = \$useCase->execute(\$id);\n        echo json_encode(['data' => \$item]);\n    }\n\n    public function store(Request \$request)\n    {\n        \$useCase = new Create{$name}UseCase(\$this->repo);\n        \$item = \$useCase->execute(\$request->all());\n        echo json_encode(['data' => \$item, 'message' => 'Created successfully']);\n    }\n\n    public function update(Request \$request, \$id)\n    {\n        \$useCase = new Update{$name}UseCase(\$this->repo);\n        \$success = \$useCase->execute(\$id, \$request->all());\n        echo json_encode(['success' => \$success, 'message' => \$success ? 'Updated successfully' : 'Update failed']);\n    }\n\n    public function destroy(Request \$request, \$id)\n    {\n        \$useCase = new Delete{$name}UseCase(\$this->repo);\n        \$success = \$useCase->execute(\$id);\n        echo json_encode(['success' => \$success, 'message' => \$success ? 'Deleted successfully' : 'Delete failed']);\n    }\n}\n";
+        file_put_contents("$infraPath/Http/Controllers/{$name}Controller.php", $controllerTemplate);
+    }
+
+    echo "Module {$name} created successfully in src/{$name}" . PHP_EOL;
+}

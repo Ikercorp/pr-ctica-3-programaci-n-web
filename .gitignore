@@ -1,0 +1,5 @@
+# Archivo .env
+.env
+
+# Carpeta de base de datos
+database/
