@@ -22,8 +22,8 @@
 
             <button type="submit" class="btn-login">Ingresar</button>
         </form>
-        <p style="text-align: center; margin-top: 1.5rem; font-size: 0.9rem;">
-            ¿No tienes cuenta? <a href="/auth/register" style="color: #007bff; text-decoration: none;">Regístrate aquí</a>
+        <p class="auth-footer">
+            ¿No tienes cuenta? <a href="/auth/register">Regístrate aquí</a>
         </p>
     </div>
 

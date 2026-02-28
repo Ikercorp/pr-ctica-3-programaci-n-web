@@ -51,7 +51,15 @@ class Validator
         }
     }
     
-    // ... fails(), errors() ...
+    public function fails()
+    {
+        return !empty($this->errors);
+    }
+
+    public function errors()
+    {
+        return $this->errors;
+    }
 
     protected function addError($field, $rule, $params = [])
     {

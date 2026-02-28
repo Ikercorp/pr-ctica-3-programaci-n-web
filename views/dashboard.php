@@ -17,6 +17,7 @@
             <div class="logo">Mini Laravel</div>
             <nav class="nav-links">
                 <a href="/dashboard" class="active">Inicio</a>
+                <a href="/tasks">📋 Tareas</a>
                 <a href="/user/profile">Perfil</a>
                 <a href="#">Configuración</a>
                 <a href="#" id="logoutBtn" class="logout-link">Cerrar Sesión</a>

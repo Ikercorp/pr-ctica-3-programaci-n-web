@@ -33,7 +33,7 @@
 
             <button type="submit" class="btn-register">Registrarse</button>
         </form>
-        <p style="text-align: center; margin-top: 1rem; font-size: 0.9rem;">
+        <p class="auth-footer">
             ¿Ya tienes cuenta? <a href="/auth/login">Inicia sesión</a>
         </p>
     </div>

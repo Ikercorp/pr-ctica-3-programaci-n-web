@@ -1,5 +1,10 @@
 <?php
 
+// Cargar autoloader de Composer (Google API Client y dependencias)
+if (file_exists(__DIR__ . '/vendor/autoload.php')) {
+    require __DIR__ . '/vendor/autoload.php';
+}
+
 /**
  * Autocargador simple compatible con PSR-4.
  * Cuando se intenta usar una clase en el namespace "App", buscará automáticamente
@@ -64,9 +69,24 @@ if (false !== $pos = strpos($request_uri, '?')) {
     $request_uri = substr($request_uri, 0, $pos);
 }
 
+// 3. Obtener y eliminar el base path (ej. si está en /pr-ctica-3-programaci-n-web-iker/)
+$base_path = str_replace('/index.php', '', $_SERVER['SCRIPT_NAME']);
+if (!empty($base_path) && strpos($request_uri, $base_path) === 0) {
+    $request_uri = substr($request_uri, strlen($base_path));
+}
+if ($request_uri === '') {
+    $request_uri = '/';
+}
+
 // INTERRUPTOR DEL ENRUTADOR
-// Verificar si la solicitud es para la API
-if (strpos($request_uri, '/api/') === 0) {
+// Verificar si la solicitud es para la API o para Google Callback
+if (strpos($request_uri, '/api/') === 0 || strpos($request_uri, '/google/callback') === 0) {
+    
+    // Si es un callback de Google, añadir el query string original para obtener el code
+    if (strpos($request_uri, '/google/callback') === 0) {
+        // Redirigir internamente como si fuera /api/google/callback
+        $request_uri = '/api/google/callback';
+    }
     
     // --- ENRUTADOR DE API ---
     
@@ -74,7 +94,7 @@ if (strpos($request_uri, '/api/') === 0) {
     require __DIR__ . '/routes/api.php';
     
     // Despachar la ruta
-    Route::dispatch($request_uri, $request_method);
+    App\Framework\Route::dispatch($request_uri, $request_method);
 
 } else {
 
@@ -161,7 +181,7 @@ if (strpos($request_uri, '/api/') === 0) {
     } else {
         http_response_code(404);
         echo "<h1>404 Not Found</h1>";
-        echo "<p>The page '$route' was not found.</p>";
+        echo "<p>The page '" . htmlspecialchars($route, ENT_QUOTES, 'UTF-8') . "' was not found.</p>";
     }
 }
 

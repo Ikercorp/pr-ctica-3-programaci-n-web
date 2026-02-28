@@ -3,3 +3,10 @@
 
 # Carpeta de base de datos
 database/
+
+# Composer
+vendor/
+composer.phar
+
+# Google Credentials (NEVER commit this!)
+credentials.json

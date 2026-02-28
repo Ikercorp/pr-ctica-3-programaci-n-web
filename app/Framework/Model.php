@@ -49,7 +49,7 @@ abstract class Model
         return strtolower($className) . 's';
     }
 
-    protected static function getDb()
+    public static function getDb()
     {
         return Database::getInstance()->getConnection();
     }
